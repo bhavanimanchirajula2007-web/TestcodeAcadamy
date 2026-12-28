@@ -91,6 +91,7 @@
       <nav class="main-nav" aria-label="Primary Navigation">
         <button id="nav-dashboard" class="nav-btn active" type="button">Dashboard</button>
         <button id="nav-tasks" class="nav-btn" type="button">My Tasks</button>
+        <button id="nav-admin" class="nav-btn hidden" type="button">Admin Panel</button>
       </nav>
 
       <div class="topbar-right">
@@ -209,6 +210,64 @@
 
         <div id="tasks-count-label" class="tasks-meta">Showing 0 tasks</div>
         <div id="tasks-list" class="tasks-grid"></div>
+      </section>
+
+      <!-- ADMIN PANEL PAGE -->
+      <section id="page-admin" class="page-section hidden">
+        <div class="page-header">
+          <div>
+            <h2>Admin Panel</h2>
+            <p class="muted">System-wide student directory and platform task analytics.</p>
+          </div>
+          <div class="search-box admin-search">
+            <input id="admin-search" type="search" placeholder="Search students by name, email, or ID..." aria-label="Search students" />
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Registered Students</div>
+            <div id="admin-stat-students" class="stat-value">0</div>
+            <div id="admin-stat-admins" class="stat-foot">0 admins</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Platform Tasks</div>
+            <div id="admin-stat-tasks" class="stat-value">0</div>
+            <div id="admin-stat-active" class="stat-foot">0 pending • 0 in-process</div>
+          </div>
+          <div class="stat-card stat-completed">
+            <div class="stat-label">Completed Tasks</div>
+            <div id="admin-stat-completed" class="stat-value">0</div>
+            <div id="admin-stat-rate" class="stat-foot">0% completion rate</div>
+          </div>
+          <div class="stat-card stat-pending">
+            <div class="stat-label">Overdue Tasks</div>
+            <div id="admin-stat-overdue" class="stat-value">0</div>
+            <div class="stat-foot">Across all students</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Student Directory</h3>
+            <span id="admin-students-count" class="muted small">0 accounts</span>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Student ID</th>
+                  <th>Role</th>
+                  <th>Tasks (P / IP / C)</th>
+                  <th>Joined</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-students-body"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
     </main>
   </div>

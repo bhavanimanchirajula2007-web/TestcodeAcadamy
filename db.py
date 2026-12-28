@@ -41,6 +41,7 @@ def init_db(db_path: Optional[str] = None) -> None:
                 full_name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
                 student_code TEXT NOT NULL DEFAULT '',
+                role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
                 password_hash TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
@@ -74,3 +75,11 @@ def init_db(db_path: Optional[str] = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_tasks_student_due ON tasks(student_id, due_date);
             """
         )
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(students)").fetchall()
+        }
+        if "role" not in cols:
+            conn.execute(
+                "ALTER TABLE students ADD COLUMN role TEXT NOT NULL DEFAULT 'student'"
+            )

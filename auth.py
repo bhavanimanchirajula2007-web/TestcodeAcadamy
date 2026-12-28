@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import os
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -94,7 +95,7 @@ def register_student(
             (name, norm_email, code, pw_hash),
         )
         row = conn.execute(
-            "SELECT id, full_name, email, student_code, created_at FROM students WHERE id = ?",
+            "SELECT id, full_name, email, student_code, role, created_at FROM students WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
         return dict(row)
@@ -110,7 +111,7 @@ def login_student(
 
     with get_connection(db_path) as conn:
         row = conn.execute(
-            "SELECT id, full_name, email, student_code, password_hash, created_at FROM students WHERE email = ?",
+            "SELECT id, full_name, email, student_code, role, password_hash, created_at FROM students WHERE email = ?",
             (norm_email,),
         ).fetchone()
         if not row or not verify_password(password, row["password_hash"]):
@@ -131,6 +132,7 @@ def login_student(
                 "full_name": row["full_name"],
                 "email": row["email"],
                 "student_code": row["student_code"],
+                "role": row["role"],
                 "created_at": row["created_at"],
             },
         }
@@ -147,7 +149,7 @@ def get_student_by_session(
     with get_connection(db_path) as conn:
         row = conn.execute(
             """
-            SELECT s.id, s.full_name, s.email, s.student_code, s.created_at, sess.expires_at
+            SELECT s.id, s.full_name, s.email, s.student_code, s.role, s.created_at, sess.expires_at
             FROM sessions sess
             JOIN students s ON s.id = sess.student_id
             WHERE sess.token = ?
@@ -165,6 +167,7 @@ def get_student_by_session(
             "full_name": row["full_name"],
             "email": row["email"],
             "student_code": row["student_code"],
+            "role": row["role"],
             "created_at": row["created_at"],
         }
 
@@ -175,3 +178,35 @@ def logout_session(token: Optional[str], db_path: Optional[str] = None) -> None:
         return
     with get_connection(db_path) as conn:
         conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+
+def ensure_default_admin(db_path: Optional[str] = None) -> None:
+    """Create a default admin account if no admin user exists yet."""
+    admin_email = os.environ.get("STMS_ADMIN_EMAIL", "admin@stms.edu").strip().lower()
+    admin_password = os.environ.get("STMS_ADMIN_PASSWORD", "admin123")
+    admin_name = os.environ.get("STMS_ADMIN_NAME", "System Admin")
+
+    with get_connection(db_path) as conn:
+        existing_admin = conn.execute(
+            "SELECT id FROM students WHERE role = 'admin' LIMIT 1"
+        ).fetchone()
+        if existing_admin:
+            return
+
+        by_email = conn.execute(
+            "SELECT id FROM students WHERE email = ?", (admin_email,)
+        ).fetchone()
+        if by_email:
+            conn.execute(
+                "UPDATE students SET role = 'admin' WHERE id = ?", (by_email["id"],)
+            )
+            return
+
+        pw_hash = hash_password(admin_password)
+        conn.execute(
+            """
+            INSERT INTO students (full_name, email, student_code, role, password_hash)
+            VALUES (?, ?, 'ADMIN', 'admin', ?)
+            """,
+            (admin_name, admin_email, pw_hash),
+        )

@@ -20,8 +20,10 @@ const els = {
 
   navDashboard: document.getElementById("nav-dashboard"),
   navTasks: document.getElementById("nav-tasks"),
+  navAdmin: document.getElementById("nav-admin"),
   pageDashboard: document.getElementById("page-dashboard"),
   pageTasks: document.getElementById("page-tasks"),
+  pageAdmin: document.getElementById("page-admin"),
 
   studentAvatar: document.getElementById("student-avatar"),
   studentName: document.getElementById("student-name"),
@@ -167,6 +169,8 @@ function showApp(student) {
   els.studentAvatar.textContent = student.full_name.charAt(0).toUpperCase();
   els.welcomeHeading.textContent = `Welcome back, ${student.full_name.split(" ")[0]}`;
 
+  els.navAdmin.classList.toggle("hidden", student.role !== "admin");
+
   populateCategories();
   switchPage("dashboard");
 }
@@ -174,15 +178,21 @@ function showApp(student) {
 function switchPage(page) {
   state.activePage = page;
   const isDash = page === "dashboard";
+  const isTasks = page === "tasks";
+  const isAdmin = page === "admin";
   els.navDashboard.classList.toggle("active", isDash);
-  els.navTasks.classList.toggle("active", !isDash);
+  els.navTasks.classList.toggle("active", isTasks);
+  els.navAdmin.classList.toggle("active", isAdmin);
   els.pageDashboard.classList.toggle("hidden", !isDash);
-  els.pageTasks.classList.toggle("hidden", isDash);
+  els.pageTasks.classList.toggle("hidden", !isTasks);
+  els.pageAdmin.classList.toggle("hidden", !isAdmin);
 
   if (isDash) {
     loadDashboard();
-  } else {
+  } else if (isTasks) {
     loadTasks();
+  } else if (isAdmin) {
+    loadAdminOverview();
   }
 }
 
@@ -496,6 +506,7 @@ document.getElementById("btn-logout").addEventListener("click", async () => {
 
 els.navDashboard.addEventListener("click", () => switchPage("dashboard"));
 els.navTasks.addEventListener("click", () => switchPage("tasks"));
+els.navAdmin.addEventListener("click", () => switchPage("admin"));
 document.getElementById("btn-dash-view-all").addEventListener("click", () => switchPage("tasks"));
 
 document.getElementById("btn-new-task").addEventListener("click", () => openTaskModal());
@@ -576,6 +587,97 @@ els.filterSearch.addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(loadTasks, 220);
 });
+
+let adminSearchTimer = null;
+const adminSearchInput = document.getElementById("admin-search");
+adminSearchInput.addEventListener("input", () => {
+  clearTimeout(adminSearchTimer);
+  adminSearchTimer = setTimeout(loadAdminOverview, 220);
+});
+
+async function loadAdminOverview() {
+  try {
+    const q = encodeURIComponent(adminSearchInput.value.trim());
+    const data = await api(`/api/admin/overview?search=${q}`);
+    renderAdminOverview(data);
+  } catch (err) {
+    if (err.status === 401) showAuth();
+    else showToast(err.message, true);
+  }
+}
+
+function renderAdminOverview(data) {
+  const s = data.stats;
+  document.getElementById("admin-stat-students").textContent = s.total_students;
+  document.getElementById("admin-stat-admins").textContent = `${s.total_admins} admin${s.total_admins === 1 ? "" : "s"}`;
+  document.getElementById("admin-stat-tasks").textContent = s.total_tasks;
+  document.getElementById("admin-stat-active").textContent = `${s.pending} pending • ${s.in_process} in-process`;
+  document.getElementById("admin-stat-completed").textContent = s.completed;
+  document.getElementById("admin-stat-rate").textContent = `${s.completion_rate}% completion rate`;
+  document.getElementById("admin-stat-overdue").textContent = s.overdue;
+
+  document.getElementById("admin-students-count").textContent = `${data.students.length} account${data.students.length === 1 ? "" : "s"}`;
+  const tbody = document.getElementById("admin-students-body");
+  if (!data.students.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="muted">No matching accounts found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = data.students
+    .map((u) => {
+      const isSelf = state.student && u.id === state.student.id;
+      const nextRole = u.role === "admin" ? "student" : "admin";
+      const roleBtnLabel = u.role === "admin" ? "Make Student" : "Make Admin";
+      const joined = (u.created_at || "").split(" ")[0];
+      return `
+      <tr>
+        <td>
+          <strong>${escapeHtml(u.full_name)}</strong>
+          <div class="small muted">${escapeHtml(u.email)}</div>
+        </td>
+        <td>${escapeHtml(u.student_code || "—")}</td>
+        <td><span class="badge badge-role-${escapeHtml(u.role)}">${escapeHtml(u.role)}</span></td>
+        <td>
+          <strong>${u.total_tasks}</strong>
+          <span class="small muted">(${u.pending_tasks} / ${u.in_process_tasks} / ${u.completed_tasks})</span>
+        </td>
+        <td class="small muted">${escapeHtml(joined)}</td>
+        <td>
+          <div class="action-group">
+            <button class="btn btn-secondary btn-sm" ${isSelf ? "disabled" : ""} onclick="adminToggleRole(${u.id}, '${nextRole}')">${roleBtnLabel}</button>
+            <button class="btn btn-danger btn-sm" ${isSelf ? "disabled" : ""} onclick="adminDeleteStudent(${u.id}, '${escapeHtml(u.full_name).replace(/'/g, "&#39;")}')">Delete</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+}
+
+window.adminToggleRole = async function (userId, nextRole) {
+  try {
+    await api(`/api/admin/students/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role: nextRole }),
+    });
+    showToast(`Role updated to ${nextRole}.`);
+    await loadAdminOverview();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+};
+
+window.adminDeleteStudent = async function (userId, name) {
+  if (!window.confirm(`Delete account "${name}" and all their tasks? This cannot be undone.`)) {
+    return;
+  }
+  try {
+    await api(`/api/admin/students/${userId}`, { method: "DELETE" });
+    showToast("Account deleted.");
+    await loadAdminOverview();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+};
 [els.filterCategory, els.filterPriority, els.filterStatus, els.filterSort].forEach((el) => {
   el.addEventListener("change", loadTasks);
 });

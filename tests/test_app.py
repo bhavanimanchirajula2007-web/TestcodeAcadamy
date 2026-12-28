@@ -313,6 +313,63 @@ class TestStudentTaskManagementSystem(unittest.TestCase):
             self.assertIn("Database Management Systems Lab Report", csv_text)
             self.assertIn("Capstone Web App UI Prototype", csv_text)
 
+    def test_admin_panel_access_control_and_management(self) -> None:
+        student = HttpClient(self.base_url)
+        admin = HttpClient(self.base_url)
+
+        # Register a regular student and seed tasks
+        _, reg = student.request(
+            "POST",
+            "/api/auth/register",
+            {"full_name": "Neha Rao", "email": "neha@edu.com", "password": "password123"},
+        )
+        student_id = reg["student"]["id"]
+        self.assertEqual(reg["student"]["role"], "student")
+        student.request("POST", "/api/tasks/seed", {})
+
+        # Regular student is blocked from admin endpoints
+        status, _ = student.request("GET", "/api/admin/overview")
+        self.assertEqual(status, 403)
+        status, _ = student.request(
+            "PATCH", f"/api/admin/students/{student_id}", {"role": "admin"}
+        )
+        self.assertEqual(status, 403)
+
+        # Default admin logs in
+        status, login_res = admin.request(
+            "POST",
+            "/api/auth/login",
+            {"email": "admin@stms.edu", "password": "admin123"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(login_res["student"]["role"], "admin")
+        admin_id = login_res["student"]["id"]
+
+        # Admin overview returns platform stats and student directory
+        status, ov = admin.request("GET", "/api/admin/overview")
+        self.assertEqual(status, 200)
+        self.assertEqual(ov["stats"]["total_students"], 1)
+        self.assertEqual(ov["stats"]["total_tasks"], 5)
+
+        # Admin cannot delete self
+        status, _ = admin.request("DELETE", f"/api/admin/students/{admin_id}")
+        self.assertEqual(status, 400)
+
+        # Admin promotes then deletes student
+        status, updated = admin.request(
+            "PATCH", f"/api/admin/students/{student_id}", {"role": "admin"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["student"]["role"], "admin")
+
+        status, _ = admin.request("DELETE", f"/api/admin/students/{student_id}")
+        self.assertEqual(status, 200)
+
+        status, ov_after = admin.request("GET", "/api/admin/overview")
+        self.assertEqual(status, 200)
+        self.assertEqual(ov_after["stats"]["total_students"], 0)
+        self.assertEqual(ov_after["stats"]["total_tasks"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

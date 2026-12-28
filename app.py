@@ -9,9 +9,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlparse
 
+from admin import (
+    AdminError,
+    delete_student_account,
+    get_admin_overview,
+    update_student_role,
+)
 from auth import (
     AuthError,
     SESSION_DURATION_DAYS,
+    ensure_default_admin,
     get_student_by_session,
     login_student,
     logout_session,
@@ -97,6 +104,15 @@ class STMSHandler(BaseHTTPRequestHandler):
             return None
         return student
 
+    def _require_admin(self) -> Optional[Dict[str, Any]]:
+        student = self._require_student()
+        if not student:
+            return None
+        if student.get("role") != "admin":
+            self._send_json(403, {"error": "Admin access required."})
+            return None
+        return student
+
     def _build_session_cookie(self, token: str, max_age: int) -> str:
         return (
             f"{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; "
@@ -140,6 +156,17 @@ class STMSHandler(BaseHTTPRequestHandler):
                 self._send_json(
                     200, {"student": student, "categories": VALID_CATEGORIES}
                 )
+            return
+
+        if path == "/api/admin/overview":
+            admin = self._require_admin()
+            if not admin:
+                return
+            qs = parse_qs(parsed.query)
+            overview = get_admin_overview(
+                search=qs.get("search", [""])[0], db_path=self.db_path
+            )
+            self._send_json(200, overview)
             return
 
         if path == "/api/dashboard":
@@ -332,6 +359,27 @@ class STMSHandler(BaseHTTPRequestHandler):
     def _handle_update(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path.startswith("/api/admin/students/"):
+            admin = self._require_admin()
+            if not admin:
+                return
+            target_id = self._parse_id_suffix(path, "/api/admin/students/")
+            if target_id is None:
+                return
+            try:
+                body = self._read_json_body()
+                updated = update_student_role(
+                    admin_id=admin["id"],
+                    target_id=target_id,
+                    role=body.get("role", ""),
+                    db_path=self.db_path,
+                )
+                self._send_json(200, {"student": updated, "message": "Role updated."})
+            except (AuthError, AdminError) as exc:
+                self._send_json(exc.status_code, {"error": str(exc)})
+            return
+
         if not path.startswith("/api/tasks/"):
             self._send_json(404, {"error": "API endpoint not found."})
             return
@@ -359,6 +407,21 @@ class STMSHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path.startswith("/api/admin/students/"):
+            admin = self._require_admin()
+            if not admin:
+                return
+            target_id = self._parse_id_suffix(path, "/api/admin/students/")
+            if target_id is None:
+                return
+            try:
+                delete_student_account(admin["id"], target_id, db_path=self.db_path)
+                self._send_json(200, {"message": "Student account deleted."})
+            except AdminError as exc:
+                self._send_json(exc.status_code, {"error": str(exc)})
+            return
+
         if not path.startswith("/api/tasks/"):
             self._send_json(404, {"error": "API endpoint not found."})
             return
@@ -377,13 +440,16 @@ class STMSHandler(BaseHTTPRequestHandler):
         except TaskError as exc:
             self._send_json(exc.status_code, {"error": str(exc)})
 
-    def _parse_task_id(self, path: str) -> Optional[int]:
-        raw_id = path[len("/api/tasks/"):].strip("/")
+    def _parse_id_suffix(self, path: str, prefix: str) -> Optional[int]:
+        raw_id = path[len(prefix):].strip("/")
         try:
             return int(raw_id)
         except ValueError:
-            self._send_json(400, {"error": "Invalid task ID."})
+            self._send_json(400, {"error": "Invalid ID."})
             return None
+
+    def _parse_task_id(self, path: str) -> Optional[int]:
+        return self._parse_id_suffix(path, "/api/tasks/")
 
 
 def create_server(
@@ -391,6 +457,7 @@ def create_server(
 ) -> ThreadingHTTPServer:
     """Initialize database and return a configured HTTP server."""
     init_db(db_path)
+    ensure_default_admin(db_path)
 
     class ConfiguredHandler(STMSHandler):
         pass

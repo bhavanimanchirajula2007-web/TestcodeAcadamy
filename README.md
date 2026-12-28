@@ -30,6 +30,12 @@ A full-stack web application built with Python and SQLite that helps students or
 - **CSV Export**: Download all personal tasks as `student_tasks.csv` (`/api/tasks/export`).
 - **One-Click Sample Tasks**: Populate 5 realistic academic & personal tasks (`/api/tasks/seed`) for quick demos, plus a **Dark / Light Theme Toggle** in the UI.
 
+### 6. Admin Panel (`admin.py`)
+- Role-based access control (`role = 'admin'`) protecting `/api/admin/*` endpoints (`403 Forbidden` for regular students).
+- **System Overview**: Total registered students, platform-wide task counts (pending, in-process, completed, overdue), and completion rate.
+- **Student Directory**: Search students, view per-student task breakdowns, promote/demote roles, or delete student accounts.
+- Default admin credentials on fresh startup: `admin@stms.edu` / `admin123` (configurable via `STMS_ADMIN_EMAIL` and `STMS_ADMIN_PASSWORD` environment variables).
+
 ---
 
 ## Project Structure
